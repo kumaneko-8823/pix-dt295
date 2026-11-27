@@ -1,0 +1,54 @@
+name: Windows x64 CI for raw-TS pump fix
+
+on:
+  push:
+    branches:
+      - ci/windows-x64-raw-ts-pump
+
+permissions:
+  contents: read
+
+env:
+  RUSTUP_TOOLCHAIN: '1.100.0'
+  TARGET: x86_64-pc-windows-msvc
+  TEST_COMMIT: 533f324233da1e17524ffb42ab85d029df54b88e
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows-x64:
+    name: Windows x64 MSVC build and tests
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Check out the exact PR commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 533f324233da1e17524ffb42ab85d029df54b88e
+          persist-credentials: false
+
+      - name: Verify source and install Rust
+        run: |
+          $actual = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $actual -ne $env:TEST_COMMIT) {
+            throw "Unexpected source commit: $actual"
+          }
+          Write-Output "Testing $actual"
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update --target $env:TARGET
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustc --version
+
+      - name: Test the workspace
+        run: cargo test --locked --workspace --target $env:TARGET
+
+      - name: Build dt295 and BonDriver
+        run: cargo build --locked --release --target $env:TARGET -p dt295-bondriver -p dt295-cli
+
+      - name: Verify Windows binaries
+        run: |
+          $dir = Join-Path 'target' (Join-Path $env:TARGET 'release')
+          Get-Item (Join-Path $dir 'dt295.exe'), (Join-Path $dir 'BonDriver_DT295.dll'), (Join-Path $dir 'bontest.exe') -ErrorAction Stop
+          & (Join-Path $dir 'dt295.exe') --version
